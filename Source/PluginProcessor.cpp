@@ -136,6 +136,7 @@ void SimpleEQAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBlo
     updateFilters();
     filtersNeedUpdate.store(false);
 
+    samplesPerBlock = juce::jmax(samplesPerBlock, (int)EQConstants::STFTSize / 2);
     filteredBufferFifo.setTotalSize(samplesPerBlock * EQConstants::SpectrumAnalyzerBufferSizeMultiplier);
     filteredBufferFifo.reset();
     filteredMonoBuffer.setSize(1, samplesPerBlock * EQConstants::SpectrumAnalyzerBufferSizeMultiplier, false, false, true);
