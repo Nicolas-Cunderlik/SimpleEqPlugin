@@ -369,7 +369,7 @@ void SimpleEQAudioProcessor::updateFilters()
 }
 
 template<typename ChainType, typename CoefficientType>
-static void SimpleEQAudioProcessor::updateCutFilter(ChainType& chain,
+void SimpleEQAudioProcessor::updateCutFilter(ChainType& chain,
     const CoefficientType& coefficients,
     const EQConstants::Slope& slope)
 {
@@ -398,7 +398,7 @@ static void SimpleEQAudioProcessor::updateCutFilter(ChainType& chain,
 }
 
 template<int Index, typename ChainType, typename CoefficientType>
-static void SimpleEQAudioProcessor::update(ChainType& chain, const CoefficientType& coefficients)
+void SimpleEQAudioProcessor::update(ChainType& chain, const CoefficientType& coefficients)
 {
     updateCoefficients(chain.template get<Index>().coefficients, coefficients[Index]);
     chain.template setBypassed<Index>(false);
