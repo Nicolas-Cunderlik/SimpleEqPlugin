@@ -1,0 +1,31 @@
+# Build output
+build/
+build-*/
+cmake-build-*/
+out/
+dist/
+
+# Projucer / IDE
+Builds/
+JuceLibraryCode/
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.sln
+*.vcxproj*
+*.xcodeproj/
+xcuserdata/
+
+# Compiled binaries (publish these on the GitHub Releases page instead)
+*.exe
+*.vst3
+*.component
+*.app
+*.dll
+*.zip
+
+# OS
+.DS_Store
+Thumbs.db

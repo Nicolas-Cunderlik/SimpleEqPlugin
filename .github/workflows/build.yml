@@ -1,0 +1,125 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write  # needed to create GitHub Releases on tag pushes
+
+env:
+  BUILD_DIR: build
+  ARTEFACTS: build/SimpleEQ_artefacts/Release
+  PLUGINVAL_STRICTNESS: 5
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+          - name: macOS
+            os: macos-latest
+          - name: Linux
+            os: ubuntu-22.04  # older glibc = runs on more distros
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev libjack-jackd2-dev libfreetype6-dev libfontconfig1-dev \
+            libx11-dev libxcomposite-dev libxcursor-dev libxext-dev libxinerama-dev \
+            libxrandr-dev libxrender-dev libxi-dev libgl1-mesa-dev xvfb
+
+      - name: Read version
+        shell: bash
+        run: |
+          VERSION=$(sed -n 's/^project(SimpleEQ VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Building SimpleEQ $VERSION"
+
+      - name: Configure
+        run: cmake -B ${{ env.BUILD_DIR }} -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build ${{ env.BUILD_DIR }} --config Release --parallel 4
+
+      # ---------------------------------------------------------------- Validate
+      - name: Validate with pluginval
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) PV_ZIP=pluginval_Windows.zip; PV=./pluginval.exe ;;
+            macOS)   PV_ZIP=pluginval_macOS.zip;   PV=./pluginval.app/Contents/MacOS/pluginval ;;
+            Linux)   PV_ZIP=pluginval_Linux.zip;   PV="xvfb-run -a ./pluginval" ;;
+          esac
+          curl -sSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/latest/download/$PV_ZIP"
+          unzip -q pluginval.zip
+          $PV --strictness-level $PLUGINVAL_STRICTNESS --skip-gui-tests --validate-in-process \
+              --validate "$ARTEFACTS/VST3/SimpleEQ.vst3"
+
+      # --------------------------------------------------------------- Package
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          $artefacts = Resolve-Path "${{ env.ARTEFACTS }}"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSION" "/DArtefactsDir=$artefacts" packaging\windows\SimpleEQ.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Portable zip for people who prefer to copy files manually
+          New-Item -ItemType Directory -Force staging | Out-Null
+          Copy-Item -Recurse "$artefacts\VST3\SimpleEQ.vst3" staging\
+          Copy-Item "$artefacts\Standalone\SimpleEQ.exe" staging\
+          Copy-Item LICENSE staging\
+          Compress-Archive -Path staging\* -DestinationPath "dist\SimpleEQ-$env:VERSION-Windows-x64.zip"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          mkdir -p staging dist
+          cp -R "$ARTEFACTS/VST3/SimpleEQ.vst3" "$ARTEFACTS/AU/SimpleEQ.component" "$ARTEFACTS/Standalone/SimpleEQ.app" staging/
+          cp LICENSE staging/
+          # Ad-hoc sign (required for Apple Silicon). Not notarized: see README.
+          for b in staging/*.vst3 staging/*.component staging/*.app; do codesign --force --deep --sign - "$b"; done
+          ditto -c -k --sequesterRsrc staging "dist/SimpleEQ-$VERSION-macOS-Universal.zip"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p staging dist
+          cp -R "$ARTEFACTS/VST3/SimpleEQ.vst3" staging/
+          cp "$ARTEFACTS/Standalone/SimpleEQ" staging/
+          cp LICENSE staging/
+          tar -czf "dist/SimpleEQ-$VERSION-Linux-x64.tar.gz" -C staging .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SimpleEQ-${{ matrix.name }}
+          path: dist/*
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true
